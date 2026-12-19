@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ — Cloud Notes</title>
+<meta name="description" content="Frequently asked questions about accounts, sync, offline use and privacy in Cloud Notes.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="site">
+    <a class="logo" href="index.html"><span class="logo-badge">☁</span>Cloud<span class="grad">Notes</span></a>
+    <nav class="top" aria-label="Main">
+      <a href="index.html">Home</a><a href="about.html">About</a><a href="privacy.html">Privacy</a><a href="contact.html">Contact</a>
+    </nav>
+  </header>
+
+  <article class="panel">
+    <h2>Frequently asked questions</h2>
+
+    <div class="faq-item"><h3>Is Cloud Notes free?</h3>
+      <p>Yes. Register, create notes, search, pin, archive and sync across devices without paying, supported by unobtrusive advertising on the home page.</p></div>
+
+    <div class="faq-item"><h3>How do my notes appear on another device?</h3>
+      <p>Notes are saved to the server database under your account, not to your browser. Open Cloud Notes on any device, sign in with the same email and password, and your notes load from the server.</p></div>
+
+    <div class="faq-item"><h3>Can other users see my notes?</h3>
+      <p>No. Every request is checked against your signed-in session and every database query is restricted to your user ID.</p></div>
+
+    <div class="faq-item"><h3>Does Cloud Notes work offline?</h3>
+      <p>The web app needs an internet connection to sign in and save, because notes live on the server. If you lose connection while editing, your text stays in the open editor and the app shows a save error instead of silently discarding it.</p></div>
+
+    <div class="faq-item"><h3>What happens when I delete a note?</h3>
+      <p>Deleting moves a note to Trash, where it can be restored. Permanent deletion from Trash erases it and cannot be undone — the app always asks for confirmation first.</p></div>
+
+    <div class="faq-item"><h3>How is my password stored?</h3>
+      <p>Passwords are hashed on the server and never stored in plain text. Sessions use secure, httpOnly cookies re-validated against the database.</p></div>
+
+    <div class="faq-item"><h3>Why do I see ads?</h3>
+      <p>Cloud Notes is free to use. Advertising served by Google AdSense on the home page helps cover running costs. Ads never appear inside your notes or dashboard.</p></div>
+
+    <div class="faq-item"><h3>How do I reset my password?</h3>
+      <p>Use "Forgot password?" on the live app's sign-in page to generate a reset link for your account email.</p></div>
+  </article>
+
+  <footer class="site">
+    <nav><a href="about.html">About</a><a href="faq.html">FAQ</a><a href="privacy.html">Privacy Policy</a><a href="contact.html">Contact</a></nav>
+    Cloud Notes · Next.js · PostgreSQL · open-source stack
+  </footer>
+</div>
+</body>
+</html>
