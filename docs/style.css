@@ -25,6 +25,7 @@ header.site { display: flex; align-items: center; justify-content: space-between
   box-shadow: 0 8px 24px rgba(79,70,229,.45);
 }
 .grad { background: linear-gradient(90deg, var(--brand), var(--violet)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+nav.top { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
 nav.top a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; margin-left: 18px; }
 nav.top a:hover { color: var(--ink); text-decoration: underline; }
 .hero { text-align: center; padding: 28px 0 40px; }
@@ -83,7 +84,7 @@ html.dark .faq-item { border-color: rgba(255,255,255,.10); }
 html.dark .notice { color: #cfdcf5; }
 html.dark footer.site, html.dark footer.site a { color: #71829d; }
 .theme-btn {
-  margin-left: 14px; width: 40px; height: 40px; border-radius: 999px; vertical-align: middle;
+  margin-left: 14px; width: 40px; height: 40px; flex: none; border-radius: 999px; vertical-align: middle;
   border: 1px solid rgba(255,255,255,.85); background: rgba(255,255,255,.7);
   font-size: 17px; cursor: pointer; box-shadow: 0 4px 14px rgba(30,41,82,.12);
 }
