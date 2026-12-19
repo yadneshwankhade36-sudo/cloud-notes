@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloud Notes — Demo App</title>
+<meta name="description" content="Cloud Notes demo app hosted on GitHub Pages. Create an account and notes right in your browser.">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%237c3aed'/><text x='32' y='44' font-size='34' text-anchor='middle' fill='white'>☁</text></svg>">
+<style>
+  .auth-card { max-width: 440px; margin: 24px auto; }
+  .field { margin: 14px 0; }
+  .field label { display:block; font-size:14px; font-weight:600; margin-bottom:6px; }
+  .field input, .field textarea {
+    width:100%; min-height:48px; border-radius:14px; border:1px solid rgba(100,116,139,.35);
+    background:rgba(255,255,255,.85); padding:10px 14px; font-size:16px; font-family:inherit; color:var(--ink);
+  }
+  .field textarea { min-height:180px; resize:vertical; }
+  .tabs { display:flex; gap:8px; margin-bottom:6px; }
+  .tab { flex:1; min-height:44px; border-radius:12px; border:1px solid rgba(255,255,255,.8); background:rgba(255,255,255,.55); font-weight:700; cursor:pointer; font-size:14px; }
+  .tab.active { background:linear-gradient(90deg,var(--brand),var(--violet)); color:#fff; border:none; }
+  .error { display:none; margin:12px 0; padding:12px 14px; border-radius:14px; background:rgba(220,38,38,.10); border:1px solid rgba(220,38,38,.35); color:#991b1b; font-size:14px; }
+  .ok { display:none; margin:12px 0; padding:12px 14px; border-radius:14px; background:rgba(5,150,105,.12); border:1px solid rgba(5,150,105,.35); color:#065f46; font-size:14px; }
+  .toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:18px 0; }
+  .toolbar .search { flex:1; min-width:200px; }
+  .note-card { cursor:pointer; }
+  .note-card h3 { font-size:16px; }
+  .note-card p { font-size:14px; color:var(--muted); white-space:pre-line; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
+  .meta { font-size:12px; color:#8494ad; margin-top:12px; }
+  .rowbtns { display:flex; gap:8px; margin-top:12px; }
+  .smallbtn { min-height:40px; padding:8px 14px; border-radius:12px; border:1px solid rgba(255,255,255,.85); background:rgba(255,255,255,.7); font-weight:600; font-size:13px; cursor:pointer; }
+  .smallbtn.danger { color:#b91c1c; }
+  .editor { margin-top:18px; }
+  .status { font-size:13px; color:var(--muted); margin-left:auto; }
+  .hidden { display:none !important; }
+  @media (prefers-color-scheme: dark) {
+    .field input, .field textarea { background:rgba(255,255,255,.08); color:#e8eefc; border-color:rgba(255,255,255,.18); }
+    .tab { background:rgba(255,255,255,.08); color:#cfdcf5; }
+    .ok { color:#6ee7b7; } .error { color:#fca5a5; }
+    .smallbtn { background:rgba(255,255,255,.10); color:#e8eefc; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="site">
+    <a class="logo" href="index.html"><span class="logo-badge">☁</span>Cloud<span class="grad">Notes</span></a>
+    <nav class="top" aria-label="Main">
+      <a href="index.html">Home</a><a href="about.html">About</a><a href="faq.html">FAQ</a><a href="privacy.html">Privacy</a>
+    </nav>
+  </header>
+
+  <!-- Auth view -->
+  <section id="authView" class="panel auth-card">
+    <div style="text-align:center">
+      <div class="logo-badge" style="width:56px;height:56px;border-radius:18px;font-size:26px;margin:0 auto 12px">☁</div>
+      <h1 style="font-size:26px;margin:0">Demo App</h1>
+      <p style="color:var(--muted);font-size:14px">Create an account and take notes — right here in your browser.</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Account">
+      <button type="button" class="tab active" id="tabLogin" role="tab">Sign in</button>
+      <button type="button" class="tab" id="tabRegister" role="tab">Register</button>
+    </div>
+    <p class="error" id="authError" role="alert"></p>
+    <form id="authForm" novalidate>
+      <div class="field" id="nameField" style="display:none">
+        <label for="nameInput">Full name *</label>
+        <input id="nameInput" type="text" placeholder="Your name" autocomplete="name">
+      </div>
+      <div class="field">
+        <label for="emailInput">Email address *</label>
+        <input id="emailInput" type="email" placeholder="you@example.com" autocomplete="email" inputmode="email">
+      </div>
+      <div class="field">
+        <label for="passInput">Password *</label>
+        <input id="passInput" type="password" placeholder="At least 8 characters" autocomplete="current-password">
+      </div>
+      <button class="btn btn-primary" type="submit" style="width:100%;justify-content:center;border:none;cursor:pointer" id="authSubmit">Sign in</button>
+    </form>
+    <p class="notice">Demo note: accounts and notes are stored only in <strong>this browser</strong> (localStorage) on this GitHub Pages copy. Nothing leaves your device.</p>
+  </section>
+
+  <!-- App view -->
+  <section id="appView" class="hidden">
+    <div class="toolbar">
+      <input class="search" id="searchInput" type="search" placeholder="Search notes…" aria-label="Search notes" style="min-height:48px;border-radius:999px;border:1px solid rgba(100,116,139,.35);background:rgba(255,255,255,.85);padding:10px 18px;font-size:16px">
+      <button class="btn btn-primary" id="newNoteBtn" type="button">+ New note</button>
+      <button class="smallbtn" id="logoutBtn" type="button">Sign out</button>
+    </div>
+    <p style="color:var(--muted);font-size:14px">Signed in as <strong id="userLabel"></strong> <span id="saveStatus" class="status" role="status" aria-live="polite"></span></p>
+
+    <div id="editor" class="panel editor hidden">
+      <div class="field">
+        <label for="titleInput">Title</label>
+        <input id="titleInput" type="text" placeholder="Untitled note">
+      </div>
+      <div class="field">
+        <label for="contentInput">Note</label>
+        <textarea id="contentInput" placeholder="Start writing…"></textarea>
+      </div>
+      <div class="rowbtns">
+        <button class="btn btn-primary" id="saveBtn" type="button" style="border:none;cursor:pointer">Save now</button>
+        <button class="smallbtn" id="pinBtn" type="button">📌 Pin</button>
+        <button class="smallbtn danger" id="deleteBtn" type="button">Delete</button>
+        <button class="smallbtn" id="closeBtn" type="button">Close</button>
+      </div>
+      <p class="meta" id="editorMeta"></p>
+    </div>
+
+    <div id="notesGrid" class="grid" style="margin-top:18px"></div>
+    <p id="emptyState" class="panel" style="text-align:center;color:var(--muted)">No notes yet. Tap “+ New note” to create your first one.</p>
+  </section>
+
+  <footer class="site">
+    <nav><a href="about.html">About</a><a href="faq.html">FAQ</a><a href="privacy.html">Privacy Policy</a><a href="contact.html">Contact</a></nav>
+    Cloud Notes · Demo hosted on GitHub Pages
+  </footer>
+</div>
+
+<script>
+(function () {
+  var USERS_KEY = "cn_demo_users";
+  var NOTES_KEY = "cn_demo_notes";
+  var SESSION_KEY = "cn_demo_session";
+
+  function load(key, fallback) {
+    try { var v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; }
+    catch (e) { return fallback; }
+  }
+  function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function relTime(iso) {
+    var diff = Date.now() - new Date(iso).getTime();
+    var m = Math.floor(diff / 60000);
+    if (m < 1) return "Just now";
+    if (m < 60) return m + "m ago";
+    var h = Math.floor(m / 60);
+    if (h < 24) return h + "h ago";
+    return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  var mode = "login";
+  var currentUser = load(SESSION_KEY, null);
+  var currentNoteId = null;
+  var saveTimer = null;
+
+  // --- Tabs ---
+  function setMode(next) {
+    mode = next;
+    $("tabLogin").classList.toggle("active", mode === "login");
+    $("tabRegister").classList.toggle("active", mode === "register");
+    $("nameField").style.display = mode === "register" ? "" : "none";
+    $("authSubmit").textContent = mode === "register" ? "Create account" : "Sign in";
+    $("passInput").setAttribute("autocomplete", mode === "register" ? "new-password" : "current-password");
+    hideError();
+  }
+  $("tabLogin").addEventListener("click", function () { setMode("login"); });
+  $("tabRegister").addEventListener("click", function () { setMode("register"); });
+
+  function showError(msg) { var e = $("authError"); e.textContent = msg; e.style.display = "block"; }
+  function hideError() { $("authError").style.display = "none"; }
+
+  // --- Auth ---
+  $("authForm").addEventListener("submit", function (ev) {
+    ev.preventDefault(); hideError();
+    var name = $("nameInput").value.trim();
+    var email = $("emailInput").value.trim().toLowerCase();
+    var pass = $("passInput").value;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showError("Please enter a valid email address.");
+    if (pass.length < 8) return showError("Password must be at least 8 characters.");
+    var users = load(USERS_KEY, {});
+    if (mode === "register") {
+      if (name.length < 2) return showError("Please enter your full name.");
+      if (users[email]) return showError("This email is already registered. Please sign in.");
+      users[email] = { name: name, pass: pass, createdAt: new Date().toISOString() };
+      save(USERS_KEY, users);
+    } else {
+      var u = users[email];
+      if (!u || u.pass !== pass) return showError("Incorrect email or password. Please try again.");
+    }
+    currentUser = email;
+    save(SESSION_KEY, currentUser);
+    showApp();
+  });
+
+  $("logoutBtn").addEventListener("click", function () {
+    currentUser = null; save(SESSION_KEY, null);
+    $("authView").classList.remove("hidden");
+    $("appView").classList.add("hidden");
+    $("passInput").value = "";
+  });
+
+  // --- Notes ---
+  function allNotes() { var n = load(NOTES_KEY, {}); return n[currentUser] || []; }
+  function persistNotes(list) { var n = load(NOTES_KEY, {}); n[currentUser] = list; save(NOTES_KEY, n); }
+
+  function renderNotes() {
+    var q = $("searchInput").value.trim().toLowerCase();
+    var notes = allNotes().filter(function (note) {
+      return !q || note.title.toLowerCase().includes(q) || note.content.toLowerCase().includes(q);
+    });
+    notes.sort(function (a, b) {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return new Date(b.updatedAt) - new Date(a.updatedAt);
+    });
+    var grid = $("notesGrid");
+    grid.innerHTML = "";
+    $("emptyState").style.display = notes.length ? "none" : "";
+    notes.forEach(function (note) {
+      var card = document.createElement("article");
+      card.className = "card note-card";
+      card.innerHTML = "<h3>" + esc(note.title || "Untitled note") + "</h3>" +
+        "<p>" + esc(note.content.trim() || "No content yet…") + "</p>" +
+        "<p class='meta'>Updated " + relTime(note.updatedAt) + (note.pinned ? " · 📌 Pinned" : "") + "</p>";
+      card.addEventListener("click", function () { openEditor(note.id); });
+      grid.appendChild(card);
+    });
+  }
+
+  function setStatus(text) { $("saveStatus").textContent = text; }
+
+  function openEditor(id) {
+    var notes = allNotes();
+    var note = null;
+    for (var i = 0; i < notes.length; i++) if (notes[i].id === id) note = notes[i];
+    if (!note) return;
+    currentNoteId = id;
+    $("titleInput").value = note.title;
+    $("contentInput").value = note.content;
+    $("pinBtn").textContent = note.pinned ? "📌 Unpin" : "📌 Pin";
+    $("editorMeta").textContent = "Created " + new Date(note.createdAt).toLocaleString() +
+      " · Updated " + new Date(note.updatedAt).toLocaleString();
+    $("editor").classList.remove("hidden");
+    $("titleInput").focus();
+    setStatus("Saved");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function saveCurrent(showStatus) {
+    if (!currentNoteId) return;
+    var notes = allNotes();
+    for (var i = 0; i < notes.length; i++) {
+      if (notes[i].id === currentNoteId) {
+        notes[i].title = $("titleInput").value.trim() || "Untitled note";
+        notes[i].content = $("contentInput").value;
+        notes[i].updatedAt = new Date().toISOString();
+      }
+    }
+    persistNotes(notes);
+    if (showStatus !== false) setStatus("Saved " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
+    renderNotes();
+  }
+
+  function scheduleSave() {
+    setStatus("Unsaved changes…");
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () { saveCurrent(true); }, 800);
+  }
+  $("titleInput").addEventListener("input", scheduleSave);
+  $("contentInput").addEventListener("input", scheduleSave);
+  $("saveBtn").addEventListener("click", function () { saveCurrent(true); });
+  $("closeBtn").addEventListener("click", function () { saveCurrent(false); $("editor").classList.add("hidden"); currentNoteId = null; });
+  $("pinBtn").addEventListener("click", function () {
+    var notes = allNotes();
+    for (var i = 0; i < notes.length; i++) {
+      if (notes[i].id === currentNoteId) { notes[i].pinned = !notes[i].pinned; $("pinBtn").textContent = notes[i].pinned ? "📌 Unpin" : "📌 Pin"; }
+    }
+    persistNotes(notes); renderNotes();
+  });
+  $("deleteBtn").addEventListener("click", function () {
+    if (!confirm("Delete this note permanently?")) return;
+    persistNotes(allNotes().filter(function (n) { return n.id !== currentNoteId; }));
+    $("editor").classList.add("hidden"); currentNoteId = null; renderNotes();
+  });
+
+  $("newNoteBtn").addEventListener("click", function () {
+    var note = { id: "n" + Date.now().toString(36), title: "", content: "", pinned: false,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    var notes = allNotes(); notes.unshift(note); persistNotes(notes);
+    openEditor(note.id);
+  });
+  $("searchInput").addEventListener("input", renderNotes);
+
+  function showApp() {
+    var users = load(USERS_KEY, {});
+    var u = users[currentUser] || {};
+    $("userLabel").textContent = u.name || currentUser;
+    $("authView").classList.add("hidden");
+    $("appView").classList.remove("hidden");
+    setStatus("");
+    renderNotes();
+  }
+
+  if (currentUser && load(USERS_KEY, {})[currentUser]) showApp();
+  setMode("login");
+})();
+</script>
+</body>
+</html>
