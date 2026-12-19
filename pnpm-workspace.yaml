@@ -9,3 +9,6 @@ minimumReleaseAgeExclude:
   - better-auth@1.7.31
 onlyBuiltDependencies:
   - esbuild
+  - '@prisma/client'
+  - '@prisma/engines'
+  - prisma
