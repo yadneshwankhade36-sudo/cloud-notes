@@ -69,18 +69,22 @@ footer.site a:hover { text-decoration: underline; }
   margin-top: 22px; border-radius: 16px; padding: 14px 16px; font-size: 14px;
   background: rgba(59,107,246,.10); border: 1px solid rgba(59,107,246,.25); color: #33415e;
 }
-@media (prefers-color-scheme: dark) {
-  body { background:
-    radial-gradient(700px 420px at 8% -5%, rgba(37,79,232,.30), transparent 70%),
-    radial-gradient(620px 440px at 95% 35%, rgba(124,58,237,.22), transparent 70%),
-    #050b18; color: #e8eefc; }
-  .logo { color: #e8eefc; }
-  nav.top a { color: #9fb0cc; } nav.top a:hover { color: #fff; }
-  .lead, .card p, .panel p, .panel li { color: #aab9d4; }
-  .card, .panel { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.12); box-shadow: none; }
-  .btn-ghost { background: rgba(255,255,255,.08); color: #e8eefc; border-color: rgba(255,255,255,.15); }
-  .pill { background: rgba(255,255,255,.08); color: #b9c6de; border-color: rgba(255,255,255,.12); }
-  .faq-item { border-color: rgba(255,255,255,.10); }
-  .notice { color: #cfdcf5; }
-  footer.site, footer.site a { color: #71829d; }
+html.dark body { background:
+  radial-gradient(700px 420px at 8% -5%, rgba(37,79,232,.30), transparent 70%),
+  radial-gradient(620px 440px at 95% 35%, rgba(124,58,237,.22), transparent 70%),
+  #050b18; color: #e8eefc; }
+html.dark .logo { color: #e8eefc; }
+html.dark nav.top a { color: #9fb0cc; } html.dark nav.top a:hover { color: #fff; }
+html.dark .lead, html.dark .card p, html.dark .panel p, html.dark .panel li { color: #aab9d4; }
+html.dark .card, html.dark .panel { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.12); box-shadow: none; }
+html.dark .btn-ghost { background: rgba(255,255,255,.08); color: #e8eefc; border-color: rgba(255,255,255,.15); }
+html.dark .pill { background: rgba(255,255,255,.08); color: #b9c6de; border-color: rgba(255,255,255,.12); }
+html.dark .faq-item { border-color: rgba(255,255,255,.10); }
+html.dark .notice { color: #cfdcf5; }
+html.dark footer.site, html.dark footer.site a { color: #71829d; }
+.theme-btn {
+  margin-left: 14px; width: 40px; height: 40px; border-radius: 999px; vertical-align: middle;
+  border: 1px solid rgba(255,255,255,.85); background: rgba(255,255,255,.7);
+  font-size: 17px; cursor: pointer; box-shadow: 0 4px 14px rgba(30,41,82,.12);
 }
+html.dark .theme-btn { background: rgba(255,255,255,.10); border-color: rgba(255,255,255,.18); }
