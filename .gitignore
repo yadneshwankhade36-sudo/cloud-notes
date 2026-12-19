@@ -1,0 +1,40 @@
+# dependencies
+node_modules
+.pnp
+.pnp.*
+.yarn/*
+
+# next.js
+.next/
+/out/
+
+# production
+build
+
+# env files (keep .env.example)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+!.env.example
+
+# database backups (scripts/backup.sh)
+backups/
+browser-shots/
+server.log
+tunnel.log
+tunnel-launch.log
+watchdog.log
+watchdog.out
+PUBLIC_URL.txt
+
+# local native PostgreSQL cluster (Termux dev script)
+.pgdata/
+pg.log
+
+# misc
+.DS_Store
+*.pem
+.vercel
+next-env.d.ts

@@ -1,0 +1,19 @@
+{
+  "name": "Cloud Notes",
+  "short_name": "Cloud Notes",
+  "description": "Your notes, everywhere — synced to PostgreSQL, private to your account.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0b1226",
+  "theme_color": "#254fe8",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

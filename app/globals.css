@@ -1,0 +1,74 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-slate-100 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100;
+    font-family: theme(fontFamily.sans);
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    @apply bg-brand-500/30;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-brand-500 ring-offset-2 ring-offset-transparent;
+  }
+}
+
+@layer components {
+  /* Frosted glass panel (light + dark paired) */
+  .glass {
+    @apply border border-white/60 bg-white/60 shadow-soft backdrop-blur-md
+      dark:border-white/10 dark:bg-white/[0.07] dark:shadow-none;
+  }
+
+  .glass-strong {
+    @apply border border-white/70 bg-white/80 shadow-softlg backdrop-blur-lg
+      dark:border-white/10 dark:bg-slate-900/80 dark:shadow-none;
+  }
+
+  /* Soft neumorphic button surface */
+  .neu-btn {
+    @apply border border-white/70 bg-slate-100 shadow-neu transition-all duration-200
+      hover:shadow-soft active:scale-[0.98] active:shadow-inner
+      dark:border-white/10 dark:bg-slate-800 dark:shadow-neusmdark dark:hover:shadow-glow;
+  }
+
+  .text-gradient {
+    @apply bg-gradient-to-r from-brand-600 via-indigo-500 to-violet2-600 bg-clip-text text-transparent
+      dark:from-brand-300 dark:via-indigo-300 dark:to-violet2-400;
+  }
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(100, 116, 139, 0.5) transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background: rgba(100, 116, 139, 0.5);
+    border-radius: 999px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
