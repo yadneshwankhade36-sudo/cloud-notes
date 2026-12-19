@@ -3,6 +3,7 @@ export type NoteView = "all" | "pinned" | "archived" | "trash";
 export interface NoteItem {
   id: string;
   userId: string;
+  folderId: string | null;
   title: string;
   content: string;
   pinned: boolean;
@@ -10,6 +11,22 @@ export interface NoteItem {
   deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface FolderItem {
+  id: string;
+  name: string;
+  color: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NoteVersionItem {
+  id: string;
+  noteId: string;
+  title: string;
+  content: string;
+  createdAt: string;
 }
 
 export const NOTE_VIEWS: NoteView[] = ["all", "pinned", "archived", "trash"];

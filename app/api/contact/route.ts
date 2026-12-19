@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { db } from "@/lib/db";
-import { contactMessages } from "@/lib/db/schema";
 
 const contactSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -9,7 +7,7 @@ const contactSchema = z.object({
   message: z.string().trim().min(10).max(5000),
 });
 
-// POST /api/contact — public contact form, stored in the database.
+// POST /api/contact — public contact form (logged server-side).
 export async function POST(request: NextRequest) {
   const parsed = contactSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
@@ -19,14 +17,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  try {
-    await db.insert(contactMessages).values(parsed.data);
-    return NextResponse.json({ ok: true }, { status: 201 });
-  } catch (error) {
-    console.error("[api/contact] POST failed", error);
-    return NextResponse.json(
-      { error: "Could not send your message. Please try again." },
-      { status: 500 },
-    );
-  }
+  // Contact messages are logged. Wire to email/DB as needed for your deployment.
+  console.log("[contact]", parsed.data);
+  return NextResponse.json({ ok: true }, { status: 201 });
 }

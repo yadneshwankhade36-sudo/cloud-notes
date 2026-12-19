@@ -1,19 +1,14 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  AlertCircle,
   Archive,
   CheckCircle2,
   Cloud,
   FileText,
+  FolderPlus,
   Loader2,
   Menu,
   Pin,
@@ -23,7 +18,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { signOut } from "@/lib/auth-client";
+import { createClient } from "@/lib/supabase/client";
 import { NoteCard } from "@/components/notes/note-card";
 import { NoteEditor } from "@/components/notes/note-editor";
 import { SettingsPanel } from "./settings-panel";
@@ -32,7 +27,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { NoteItem, NoteView } from "@/lib/notes";
+import type { FolderItem, NoteItem, NoteView } from "@/lib/notes";
 
 type PatchData = {
   title?: string;
@@ -40,40 +35,17 @@ type PatchData = {
   pinned?: boolean;
   archived?: boolean;
   trashed?: boolean;
+  folderId?: string | null;
 };
 
 const VIEW_META: Record<
   NoteView,
   { title: string; description: string; emptyTitle: string; emptyText: string; icon: typeof FileText }
 > = {
-  all: {
-    title: "All Notes",
-    description: "Recently updated first — pinned notes stay on top.",
-    emptyTitle: "No notes yet",
-    emptyText: "Create your first note and it will be saved to the cloud, ready on every device.",
-    icon: FileText,
-  },
-  pinned: {
-    title: "Pinned",
-    description: "Your most important notes, kept within reach.",
-    emptyTitle: "Nothing pinned yet",
-    emptyText: "Tap the pin on any note to keep it here.",
-    icon: Pin,
-  },
-  archived: {
-    title: "Archived",
-    description: "Out of the way, but never lost.",
-    emptyTitle: "Archive is empty",
-    emptyText: "Archive a note from its menu and it will rest here.",
-    icon: Archive,
-  },
-  trash: {
-    title: "Trash",
-    description: "Restore notes, or delete them permanently.",
-    emptyTitle: "Trash is empty",
-    emptyText: "Deleted notes land here first — nothing disappears by accident.",
-    icon: Trash2,
-  },
+  all: { title: "All Notes", description: "Recently updated first — pinned notes stay on top.", emptyTitle: "No notes yet", emptyText: "Create your first note and it will be saved to the cloud, ready on every device.", icon: FileText },
+  pinned: { title: "Pinned", description: "Your most important notes, kept within reach.", emptyTitle: "Nothing pinned yet", emptyText: "Tap the pin on any note to keep it here.", icon: Pin },
+  archived: { title: "Archived", description: "Out of the way, but never lost.", emptyTitle: "Archive is empty", emptyText: "Archive a note from its menu and it will rest here.", icon: Archive },
+  trash: { title: "Trash", description: "Restore notes, or delete them permanently.", emptyTitle: "Trash is empty", emptyText: "Deleted notes land here first — nothing disappears by accident.", icon: Trash2 },
 };
 
 interface DashboardShellProps {
@@ -83,22 +55,17 @@ interface DashboardShellProps {
 
 export function DashboardShell({ user, initialView }: DashboardShellProps) {
   const router = useRouter();
-
   const [currentUser, setCurrentUser] = useState(user);
   const [view, setView] = useState<NoteView>(initialView);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [notes, setNotes] = useState<NoteItem[]>([]);
-  const [counts, setCounts] = useState<Record<NoteView, number>>({
-    all: 0,
-    pinned: 0,
-    archived: 0,
-    trash: 0,
-  });
+  const [counts, setCounts] = useState<Record<NoteView, number>>({ all: 0, pinned: 0, archived: 0, trash: 0 });
+  const [folders, setFolders] = useState<FolderItem[]>([]);
+  const [activeFolder, setActiveFolder] = useState<string>("all"); // "all" | "none" | folderId
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-
   const [openNote, setOpenNote] = useState<NoteItem | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -112,36 +79,40 @@ export function DashboardShell({ user, initialView }: DashboardShellProps) {
     toastTimer.current = window.setTimeout(() => setToast(null), 3500);
   }, []);
 
-  const fetchNotes = useCallback(
-    async (nextView: NoteView, nextQuery: string, quiet = false) => {
-      if (!quiet) setLoading(true);
-      setLoadError(null);
-      try {
-        const params = new URLSearchParams({ view: nextView });
-        if (nextQuery.trim()) params.set("q", nextQuery.trim());
-        const response = await fetch(`/api/notes?${params.toString()}`, {
-          cache: "no-store",
-        });
-        if (response.status === 401) {
-          router.push("/login?next=/dashboard");
-          return;
-        }
-        const data = await response.json().catch(() => null);
-        if (!response.ok) {
-          throw new Error(data?.error ?? "Could not load your notes.");
-        }
-        setNotes(data.notes as NoteItem[]);
-        if (data.counts) setCounts(data.counts);
-      } catch (error) {
-        setLoadError(
-          error instanceof Error ? error.message : "Could not load your notes.",
-        );
-      } finally {
-        if (!quiet) setLoading(false);
+  const fetchFolders = useCallback(async () => {
+    try {
+      const res = await fetch("/api/folders", { cache: "no-store" });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.folders) setFolders(data.folders as FolderItem[]);
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  const fetchNotes = useCallback(async (nextView: NoteView, nextQuery: string, folder: string, quiet = false) => {
+    if (!quiet) setLoading(true);
+    setLoadError(null);
+    try {
+      const params = new URLSearchParams({ view: nextView });
+      if (nextQuery.trim()) params.set("q", nextQuery.trim());
+      if (folder !== "all") params.set("folder", folder);
+      const response = await fetch(`/api/notes?${params.toString()}`, { cache: "no-store" });
+      if (response.status === 401) {
+        router.push("/login?next=/dashboard");
+        return;
       }
-    },
-    [router],
-  );
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error ?? "Could not load your notes.");
+      setNotes(data.notes as NoteItem[]);
+      if (data.counts) setCounts(data.counts);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Could not load your notes.");
+    } finally {
+      if (!quiet) setLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => { void fetchFolders(); }, [fetchFolders]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query), 300);
@@ -149,84 +120,59 @@ export function DashboardShell({ user, initialView }: DashboardShellProps) {
   }, [query]);
 
   useEffect(() => {
-    void fetchNotes(view, debouncedQuery);
-  }, [view, debouncedQuery, fetchNotes]);
+    void fetchNotes(view, debouncedQuery, activeFolder);
+  }, [view, debouncedQuery, activeFolder, fetchNotes]);
 
-  const patchNote = useCallback(
-    async (id: string, data: PatchData): Promise<NoteItem | null> => {
-      try {
-        const response = await fetch(`/api/notes/${id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
-        });
-        const payload = await response.json().catch(() => null);
-        if (!response.ok || !payload?.note) {
-          notify(payload?.error ?? "Could not save the note. Please try again.");
-          return null;
-        }
-        const updated = payload.note as NoteItem;
-        setNotes((prev) => prev.map((n) => (n.id === id ? updated : n)));
-        setOpenNote((prev) => (prev?.id === id ? updated : prev));
-        return updated;
-      } catch {
-        notify("Network error. Please check your connection and try again.");
+  const patchNote = useCallback(async (id: string, data: PatchData): Promise<NoteItem | null> => {
+    try {
+      const response = await fetch(`/api/notes/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.note) {
+        notify(payload?.error ?? "Could not save the note. Please try again.");
         return null;
       }
-    },
-    [notify],
-  );
+      const updated = payload.note as NoteItem;
+      setNotes((prev) => prev.map((n) => (n.id === id ? updated : n)));
+      setOpenNote((prev) => (prev?.id === id ? updated : prev));
+      return updated;
+    } catch {
+      notify("Network error. Please check your connection and try again.");
+      return null;
+    }
+  }, [notify]);
 
   const refetchQuietly = useCallback(() => {
-    void fetchNotes(view, debouncedQuery, true);
-  }, [fetchNotes, view, debouncedQuery]);
+    void fetchNotes(view, debouncedQuery, activeFolder, true);
+  }, [fetchNotes, view, debouncedQuery, activeFolder]);
 
   async function handleTogglePin(note: NoteItem) {
     const updated = await patchNote(note.id, { pinned: !note.pinned });
-    if (updated) {
-      notify(updated.pinned ? "Note pinned" : "Note unpinned");
-      refetchQuietly();
-    }
+    if (updated) { notify(updated.pinned ? "Note pinned" : "Note unpinned"); refetchQuietly(); }
   }
-
   async function handleToggleArchive(note: NoteItem) {
     const updated = await patchNote(note.id, { archived: !note.archived });
-    if (updated) {
-      notify(updated.archived ? "Note archived" : "Note unarchived");
-      if (openNote?.id === note.id) setOpenNote(null);
-      refetchQuietly();
-    }
+    if (updated) { notify(updated.archived ? "Note archived" : "Note unarchived"); if (openNote?.id === note.id) setOpenNote(null); refetchQuietly(); }
   }
-
   async function handleTrash(note: NoteItem) {
     const updated = await patchNote(note.id, { trashed: true });
-    if (updated) {
-      notify("Moved to Trash");
-      if (openNote?.id === note.id) setOpenNote(null);
-      refetchQuietly();
-    }
+    if (updated) { notify("Moved to Trash"); if (openNote?.id === note.id) setOpenNote(null); refetchQuietly(); }
   }
-
   async function handleRestore(note: NoteItem) {
     const updated = await patchNote(note.id, { trashed: false });
-    if (updated) {
-      notify("Note restored");
-      refetchQuietly();
-    }
+    if (updated) { notify("Note restored"); refetchQuietly(); }
   }
 
   async function confirmPermanentDelete() {
     if (!confirmDelete) return;
     const target = confirmDelete;
     try {
-      const response = await fetch(`/api/notes/${target.id}?permanent=1`, {
-        method: "DELETE",
-      });
+      const response = await fetch(`/api/notes/${target.id}?permanent=1`, { method: "DELETE" });
       const payload = await response.json().catch(() => null);
-      if (!response.ok) {
-        notify(payload?.error ?? "Could not delete the note permanently.");
-        return;
-      }
+      if (!response.ok) { notify(payload?.error ?? "Could not delete the note permanently."); return; }
       setConfirmDelete(null);
       if (openNote?.id === target.id) setOpenNote(null);
       notify("Note deleted permanently");
@@ -240,26 +186,22 @@ export function DashboardShell({ user, initialView }: DashboardShellProps) {
     if (creating) return;
     setCreating(true);
     try {
+      const body: Record<string, unknown> = {};
+      if (activeFolder !== "all" && activeFolder !== "none") body.folderId = activeFolder;
       const response = await fetch("/api/notes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify(body),
       });
       const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload?.note) {
-        notify(payload?.error ?? "Could not create a note. Please try again.");
-        return;
-      }
+      if (!response.ok || !payload?.note) { notify(payload?.error ?? "Could not create a note. Please try again."); return; }
       const created = payload.note as NoteItem;
       setOpenNote(created);
       if (view !== "all" || debouncedQuery) {
-        setView("all");
-        setQuery("");
-        setDebouncedQuery("");
-        void fetchNotes("all", "");
+        setView("all"); setQuery(""); setDebouncedQuery(""); void fetchNotes("all", "", activeFolder);
       } else {
-        setNotes((prev) => [created, ...prev.filter((n) => n.id !== created.id)]);
-        setCounts((prev) => ({ ...prev, all: prev.all + 1 }));
+        setNotes((prev) => [created, ...prev]);
+        setCounts((c) => ({ ...c, all: c.all + 1 }));
       }
     } catch {
       notify("Network error. Please check your connection and try again.");
@@ -268,376 +210,272 @@ export function DashboardShell({ user, initialView }: DashboardShellProps) {
     }
   }
 
-  function handleSelectView(nextView: NoteView) {
-    setView(nextView);
-    setQuery("");
-    setDebouncedQuery("");
-    setSidebarOpen(false);
+  async function handleCopyNote(note: NoteItem) {
+    try {
+      const response = await fetch("/api/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: `${note.title} (copy)`, content: note.content, folderId: note.folderId }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.note) { notify(payload?.error ?? "Could not copy the note."); return; }
+      notify("Note copied");
+      if (view === "all") setNotes((prev) => [payload.note as NoteItem, ...prev]);
+      refetchQuietly();
+    } catch {
+      notify("Network error. Please check your connection and try again.");
+    }
+  }
+
+  async function handleCreateFolder() {
+    const name = window.prompt("Folder name");
+    if (!name || !name.trim()) return;
+    try {
+      const res = await fetch("/api/folders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.trim() }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) { notify(data?.error ?? "Could not create folder."); return; }
+      notify("Folder created");
+      await fetchFolders();
+    } catch {
+      notify("Network error. Please check your connection and try again.");
+    }
   }
 
   async function handleSignOut() {
-    await signOut().catch(() => undefined);
+    const supabase = createClient();
+    await supabase.auth.signOut();
     router.push("/login");
     router.refresh();
   }
 
-  const meta = VIEW_META[view];
-  const firstName = currentUser.name.trim().split(/\s+/)[0] || "there";
-  const showingSearch = debouncedQuery.trim().length > 0;
+  function handleSelectView(next: NoteView) {
+    setView(next); setSidebarOpen(false); setOpenNote(null);
+  }
 
-  const sidebar = (
-    <Sidebar
-      user={currentUser}
-      view={view}
-      counts={counts}
-      onSelectView={handleSelectView}
-      onOpenSettings={() => {
-        setSettingsOpen(true);
-        setSidebarOpen(false);
-      }}
-      onSignOut={() => void handleSignOut()}
-    />
-  );
+  const meta = VIEW_META[view];
+  const isEmpty = !loading && !loadError && notes.length === 0;
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-[92rem]">
-      {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-dvh w-72 shrink-0 p-4 lg:block">
-        <div className="glass flex h-full flex-col rounded-[2rem] p-4">
-          <div className="mb-5 flex items-center gap-2.5 px-1">
-            <span className="flex size-10 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-violet2-600 text-white shadow-glow">
-              <Cloud className="size-5" aria-hidden="true" />
-            </span>
-            <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-              Cloud<span className="text-gradient">Notes</span>
-            </span>
-          </div>
-          {sidebar}
-        </div>
-      </aside>
+    <div className="relative min-h-dvh">
+      <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-6 lg:px-8">
+        <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+          <aside className="hidden lg:block">
+            <div className="glass sticky top-6 rounded-3xl p-4">
+              <div className="mb-4 flex items-center justify-between gap-3 px-2">
+                <div className="flex items-center gap-3">
+                  <span className="flex size-10 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-violet2-600 text-white shadow-glow">
+                    <Cloud className="size-5" aria-hidden="true" />
+                  </span>
+                  <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white">Cloud Notes</span>
+                </div>
+                <ThemeToggle />
+              </div>
+              <Sidebar user={currentUser} view={view} counts={counts} onSelectView={handleSelectView} onOpenSettings={() => setSettingsOpen(true)} onSignOut={() => void handleSignOut()} />
+              <div className="mt-4 border-t border-slate-900/5 pt-4 dark:border-white/10">
+                <div className="mb-2 flex items-center justify-between px-2">
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Folders</p>
+                  <button type="button" onClick={() => void handleCreateFolder()} className="inline-flex size-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-900/5 dark:hover:bg-white/10" aria-label="Create folder">
+                    <FolderPlus className="size-4" />
+                  </button>
+                </div>
+                <div className="space-y-1">
+                  <button type="button" onClick={() => setActiveFolder("all")} className={`w-full rounded-xl px-3 py-2 text-left text-sm ${activeFolder === "all" ? "bg-slate-900/5 font-semibold dark:bg-white/10" : "text-slate-600 dark:text-slate-300"}`}>All folders</button>
+                  <button type="button" onClick={() => setActiveFolder("none")} className={`w-full rounded-xl px-3 py-2 text-left text-sm ${activeFolder === "none" ? "bg-slate-900/5 font-semibold dark:bg-white/10" : "text-slate-600 dark:text-slate-300"}`}>No folder</button>
+                  {folders.map((f) => (
+                    <button key={f.id} type="button" onClick={() => setActiveFolder(f.id)} className={`w-full rounded-xl px-3 py-2 text-left text-sm ${activeFolder === f.id ? "bg-slate-900/5 font-semibold dark:bg-white/10" : "text-slate-600 dark:text-slate-300"}`}>
+                      <span className="inline-block size-2.5 rounded-full mr-2 align-middle" style={{ backgroundColor: f.color }} />
+                      {f.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </aside>
 
-      {/* Mobile drawer */}
+          <div className="min-w-0">
+            <header className="mb-5 flex flex-wrap items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <button type="button" onClick={() => setSidebarOpen(true)} aria-label="Open menu" className="neu-btn mt-1 inline-flex size-11 shrink-0 items-center justify-center rounded-2xl text-slate-700 dark:text-slate-200 lg:hidden">
+                  <Menu className="size-5" aria-hidden="true" />
+                </button>
+                <div>
+                  <p className="text-sm font-medium text-slate-500 dark:text-slate-400">Welcome back, {currentUser.name.split(" ")[0] || "there"}</p>
+                  <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">{meta.title}</h1>
+                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{meta.description}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="lg:hidden"><ThemeToggle /></div>
+                <Button type="button" onClick={() => void handleCreateNote()} disabled={creating}>
+                  {creating ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Plus className="size-4" aria-hidden="true" />}
+                  New note
+                </Button>
+              </div>
+            </header>
+
+            <div className="mb-5 flex flex-wrap gap-3">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                <Input type="search" aria-label="Search notes" placeholder="Search notes…" value={query} onChange={(e) => setQuery(e.target.value)} className="pl-11" />
+              </div>
+              <div className="lg:hidden">
+                <select value={activeFolder} onChange={(e) => setActiveFolder(e.target.value)} className="min-h-12 rounded-2xl border border-slate-200 bg-white/80 px-3 text-sm dark:border-white/10 dark:bg-slate-900/60">
+                  <option value="all">All folders</option>
+                  <option value="none">No folder</option>
+                  {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </select>
+              </div>
+            </div>
+
+            {loadError ? (
+              <div role="alert" className="glass flex flex-wrap items-center justify-between gap-4 rounded-3xl p-5 text-sm text-red-700 dark:text-red-300">
+                <span className="flex items-center gap-2"><TriangleAlert className="size-4" aria-hidden="true" /> {loadError}</span>
+                <Button type="button" variant="secondary" size="sm" onClick={() => void fetchNotes(view, debouncedQuery, activeFolder)}>Retry</Button>
+              </div>
+            ) : null}
+
+            {loading ? (
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Loading notes">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div key={i} className="glass rounded-3xl p-5"><Skeleton className="mb-3 h-5 w-2/3" /><Skeleton className="mb-2 h-4 w-full" /><Skeleton className="mb-2 h-4 w-5/6" /><Skeleton className="h-4 w-1/3" /></div>
+                ))}
+              </div>
+            ) : null}
+
+            {isEmpty ? (
+              <div className="glass flex flex-col items-center justify-center rounded-3xl px-6 py-16 text-center">
+                <span className="mb-4 flex size-16 items-center justify-center rounded-full bg-brand-500/10 text-brand-600 dark:text-brand-300">
+                  <meta.icon className="size-8" aria-hidden="true" />
+                </span>
+                <h2 className="text-xl font-bold text-slate-900 dark:text-white">{debouncedQuery ? "No matching notes" : meta.emptyTitle}</h2>
+                <p className="mt-2 max-w-sm text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+                  {debouncedQuery ? `Nothing matched “${debouncedQuery}”. Try a different search.` : meta.emptyText}
+                </p>
+                {!debouncedQuery && view === "all" ? (
+                  <Button type="button" className="mt-6" onClick={() => void handleCreateNote()}>
+                    <Plus className="size-4" aria-hidden="true" /> Create your first note
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {!loading && !isEmpty ? (
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                <AnimatePresence initial={false}>
+                  {notes.map((note) => (
+                    <NoteCard
+                      key={note.id}
+                      note={note}
+                      view={view}
+                      onOpen={(n) => setOpenNote(n)}
+                      onTogglePin={(n) => void handleTogglePin(n)}
+                      onToggleArchive={(n) => void handleToggleArchive(n)}
+                      onTrash={(n) => void handleTrash(n)}
+                      onRestore={(n) => void handleRestore(n)}
+                      onDeletePermanently={(n) => setConfirmDelete(n)}
+                      onCopy={(n) => void handleCopyNote(n)}
+                    />
+                  ))}
+                </AnimatePresence>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
       <AnimatePresence>
         {sidebarOpen ? (
-          <div className="fixed inset-0 z-40 lg:hidden">
-            <motion.button
-              type="button"
-              aria-label="Close menu"
-              className="absolute inset-0 cursor-default bg-slate-950/45 backdrop-blur-sm"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setSidebarOpen(false)}
-            />
-            <motion.aside
-              initial={{ x: -320 }}
-              animate={{ x: 0 }}
-              exit={{ x: -320 }}
-              transition={{ duration: 0.22, ease: "easeOut" }}
-              className="glass-strong absolute left-0 top-0 flex h-dvh w-[19rem] max-w-[88vw] flex-col overflow-y-auto p-4"
-            >
-              <div className="mb-5 flex items-center gap-2.5 px-1">
-                <span className="flex size-10 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-violet2-600 text-white shadow-glow">
-                  <Cloud className="size-5" aria-hidden="true" />
-                </span>
-                <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-                  Cloud<span className="text-gradient">Notes</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSidebarOpen(false)}
-                  aria-label="Close menu"
-                  className="neu-btn ml-auto inline-flex size-11 cursor-pointer items-center justify-center rounded-full text-slate-600 dark:text-slate-200"
-                >
-                  <X className="size-5" aria-hidden="true" />
-                </button>
+          <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+            <motion.button type="button" aria-label="Close menu" className="absolute inset-0 bg-slate-950/45 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setSidebarOpen(false)} />
+            <motion.div initial={{ x: -24, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: -24, opacity: 0 }} transition={{ duration: 0.2 }} className="glass-strong absolute inset-y-0 left-0 w-[min(20rem,calc(100vw-2rem))] overflow-y-auto p-4">
+              <div className="mb-4 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <span className="flex size-10 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-violet2-600 text-white shadow-glow"><Cloud className="size-5" aria-hidden="true" /></span>
+                  <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white">Cloud Notes</span>
+                </div>
+                <button type="button" onClick={() => setSidebarOpen(false)} aria-label="Close menu" className="neu-btn inline-flex size-10 items-center justify-center rounded-full text-slate-600 dark:text-slate-200"><X className="size-5" aria-hidden="true" /></button>
               </div>
-              {sidebar}
-            </motion.aside>
+              <Sidebar user={currentUser} view={view} counts={counts} onSelectView={handleSelectView} onOpenSettings={() => { setSidebarOpen(false); setSettingsOpen(true); }} onSignOut={() => void handleSignOut()} />
+              <div className="mt-4 border-t border-slate-900/5 pt-4 dark:border-white/10">
+                <div className="mb-2 flex items-center justify-between px-2">
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Folders</p>
+                  <button type="button" onClick={() => void handleCreateFolder()} className="inline-flex size-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-900/5 dark:hover:bg-white/10" aria-label="Create folder"><FolderPlus className="size-4" /></button>
+                </div>
+                <button type="button" onClick={() => { setActiveFolder("all"); setSidebarOpen(false); }} className={`w-full rounded-xl px-3 py-2 text-left text-sm ${activeFolder === "all" ? "bg-slate-900/5 font-semibold dark:bg-white/10" : "text-slate-600 dark:text-slate-300"}`}>All folders</button>
+                <button type="button" onClick={() => { setActiveFolder("none"); setSidebarOpen(false); }} className={`w-full rounded-xl px-3 py-2 text-left text-sm ${activeFolder === "none" ? "bg-slate-900/5 font-semibold dark:bg-white/10" : "text-slate-600 dark:text-slate-300"}`}>No folder</button>
+                {folders.map((f) => (
+                  <button key={f.id} type="button" onClick={() => { setActiveFolder(f.id); setSidebarOpen(false); }} className={`w-full rounded-xl px-3 py-2 text-left text-sm ${activeFolder === f.id ? "bg-slate-900/5 font-semibold dark:bg-white/10" : "text-slate-600 dark:text-slate-300"}`}>
+                    <span className="inline-block size-2.5 rounded-full mr-2 align-middle" style={{ backgroundColor: f.color }} />{f.name}
+                  </button>
+                ))}
+              </div>
+            </motion.div>
           </div>
         ) : null}
       </AnimatePresence>
 
-      {/* Main column */}
-      <main className="min-w-0 flex-1 px-4 pb-28 pt-4 sm:px-6 lg:pb-10 lg:pt-6">
-        <header className="flex items-center gap-2.5 sm:gap-3">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(true)}
-            aria-label="Open menu"
-            className="neu-btn inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-700 dark:text-slate-200 lg:hidden"
-          >
-            <Menu className="size-5" aria-hidden="true" />
-          </button>
-
-          <div className="relative min-w-0 flex-1">
-            <Search
-              className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-slate-400"
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search notes…"
-              aria-label="Search notes by title or content"
-              className="rounded-full pl-11 pr-11"
-            />
-            {query ? (
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                aria-label="Clear search"
-                className="absolute inset-y-0 right-0 inline-flex w-11 cursor-pointer items-center justify-center rounded-r-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-              >
-                <X className="size-4" aria-hidden="true" />
-              </button>
-            ) : null}
-          </div>
-
-          <ThemeToggle className="shrink-0" />
-
-          <Button
-            type="button"
-            onClick={() => void handleCreateNote()}
-            disabled={creating}
-            className="hidden shrink-0 sm:inline-flex"
-          >
-            {creating ? (
-              <Loader2 className="animate-spin" aria-hidden="true" />
-            ) : (
-              <Plus aria-hidden="true" />
-            )}
-            New note
-          </Button>
-        </header>
-
-        <section className="mt-7 animate-fade-up">
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white sm:text-3xl">
-            {view === "all" && !showingSearch
-              ? `Welcome back, ${firstName}`
-              : showingSearch
-                ? `Results for “${debouncedQuery.trim()}”`
-                : meta.title}
-          </h1>
-          <p className="mt-1.5 text-sm leading-relaxed text-slate-500 dark:text-slate-400 sm:text-base">
-            {showingSearch
-              ? `${notes.length} matching note${notes.length === 1 ? "" : "s"} in ${meta.title.toLowerCase()}.`
-              : meta.description}
-          </p>
-        </section>
-
-        <section aria-label={`${meta.title} notes`} className="mt-6">
-          {loadError ? (
-            <div className="glass rounded-3xl p-8 text-center" role="alert">
-              <AlertCircle
-                className="mx-auto mb-3 size-8 text-red-500"
-                aria-hidden="true"
-              />
-              <h2 className="font-semibold text-slate-900 dark:text-white">
-                Couldn&apos;t load your notes
-              </h2>
-              <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500 dark:text-slate-400">
-                {loadError}
-              </p>
-              <Button
-                type="button"
-                variant="secondary"
-                className="mt-4"
-                onClick={() => void fetchNotes(view, debouncedQuery)}
-              >
-                Try again
-              </Button>
-            </div>
-          ) : loading && notes.length === 0 ? (
-            <div
-              className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
-              aria-label="Loading notes"
-            >
-              {[0, 1, 2, 3, 4, 5].map((i) => (
-                <Skeleton key={i} className="h-44 rounded-3xl" />
-              ))}
-            </div>
-          ) : notes.length === 0 ? (
-            <div className="glass animate-fade-up rounded-3xl px-6 py-14 text-center">
-              <div className="neu-btn mx-auto mb-4 flex size-16 items-center justify-center rounded-full text-brand-700 dark:text-brand-200">
-                <meta.icon className="size-7" aria-hidden="true" />
-              </div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                {showingSearch ? "No matching notes" : meta.emptyTitle}
-              </h2>
-              <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-                {showingSearch
-                  ? "Try a different search term — titles and content are both searched."
-                  : meta.emptyText}
-              </p>
-              <div className="mt-5 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
-                {showingSearch ? (
-                  <Button type="button" variant="secondary" onClick={() => setQuery("")}>
-                    Clear search
-                  </Button>
-                ) : view === "all" || view === "pinned" ? (
-                  <Button type="button" onClick={() => void handleCreateNote()} disabled={creating}>
-                    {creating ? (
-                      <Loader2 className="animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Plus aria-hidden="true" />
-                    )}
-                    Create a note
-                  </Button>
-                ) : (
-                  <Button type="button" variant="secondary" onClick={() => handleSelectView("all")}>
-                    Go to All Notes
-                  </Button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <motion.div layout className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              <AnimatePresence>
-                {notes.map((note) => (
-                  <NoteCard
-                    key={note.id}
-                    note={note}
-                    view={view}
-                    onOpen={setOpenNote}
-                    onTogglePin={(n) => void handleTogglePin(n)}
-                    onToggleArchive={(n) => void handleToggleArchive(n)}
-                    onTrash={(n) => void handleTrash(n)}
-                    onRestore={(n) => void handleRestore(n)}
-                    onDeletePermanently={setConfirmDelete}
-                  />
-                ))}
-              </AnimatePresence>
-            </motion.div>
-          )}
-        </section>
-      </main>
-
-      {/* Mobile create FAB */}
-      <Button
-        type="button"
-        onClick={() => void handleCreateNote()}
-        disabled={creating}
-        aria-label="Create new note"
-        className="fixed right-5 z-30 size-14 rounded-full p-0 shadow-glow lg:hidden [bottom:calc(1.25rem+env(safe-area-inset-bottom))]"
-      >
-        {creating ? (
-          <Loader2 className="size-6 animate-spin" aria-hidden="true" />
-        ) : (
-          <Plus className="size-6" aria-hidden="true" />
-        )}
-      </Button>
-
-      {/* Editor */}
       <AnimatePresence>
         {openNote ? (
           <NoteEditor
-            key={openNote.id}
             note={openNote}
-            onClose={() => setOpenNote(null)}
-            onSaveFields={(id, fields) => patchNote(id, fields)}
-            onPatch={(id, data) => patchNote(id, data)}
-            onDeletePermanently={setConfirmDelete}
+            folders={folders}
+            onClose={() => { setOpenNote(null); refetchQuietly(); }}
+            onSaveFields={async (id, fields) => {
+              const updated = await patchNote(id, fields);
+              if (updated) refetchQuietly();
+              return updated;
+            }}
+            onPatch={async (id, data) => {
+              const updated = await patchNote(id, data);
+              if (updated) refetchQuietly();
+              return updated;
+            }}
+            onDeletePermanently={(n) => setConfirmDelete(n)}
             notify={notify}
           />
         ) : null}
       </AnimatePresence>
 
-      {/* Settings */}
       <AnimatePresence>
         {settingsOpen ? (
           <SettingsPanel
-            user={currentUser}
+            user={{ name: currentUser.name, email: currentUser.email }}
             onClose={() => setSettingsOpen(false)}
-            onUserUpdated={(name) =>
-              setCurrentUser((prev) => ({ ...prev, name }))
-            }
+            onUserUpdated={(name) => { setCurrentUser((u) => ({ ...u, name })); void fetchFolders(); }}
             onSignOut={() => void handleSignOut()}
             notify={notify}
           />
         ) : null}
       </AnimatePresence>
 
-      {/* Permanent-delete confirmation */}
       <AnimatePresence>
         {confirmDelete ? (
-          <div
-            className="fixed inset-0 z-[70] flex items-center justify-center p-4"
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="confirm-delete-title"
-            aria-describedby="confirm-delete-desc"
-          >
-            <motion.button
-              type="button"
-              aria-label="Cancel deletion"
-              className="absolute inset-0 cursor-default bg-slate-950/50 backdrop-blur-sm"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setConfirmDelete(null)}
-            />
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              transition={{ duration: 0.18 }}
-              className="glass-strong relative w-full max-w-md rounded-[2rem] p-6 text-center sm:p-8"
-            >
-              <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-red-500/15 text-red-600 dark:text-red-300">
-                <TriangleAlert className="size-7" aria-hidden="true" />
-              </div>
-              <h2
-                id="confirm-delete-title"
-                className="text-lg font-bold text-slate-900 dark:text-white"
-              >
-                Delete permanently?
-              </h2>
-              <p id="confirm-delete-desc" className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-                “{confirmDelete.title || "Untitled note"}” will be erased from the
-                database for good. This cannot be undone.
-              </p>
-              <div className="mt-6 flex gap-3">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="flex-1"
-                  onClick={() => setConfirmDelete(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  className="flex-1"
-                  onClick={() => void confirmPermanentDelete()}
-                >
-                  <Trash2 aria-hidden="true" /> Delete forever
-                </Button>
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Delete note permanently">
+            <motion.button type="button" aria-label="Cancel" className="absolute inset-0 bg-slate-950/45 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setConfirmDelete(null)} />
+            <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.96, opacity: 0 }} className="glass-strong relative w-full max-w-md rounded-3xl p-6">
+              <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-red-500/10 text-red-600 dark:text-red-300"><Trash2 className="size-6" aria-hidden="true" /></div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">Delete permanently?</h2>
+              <p className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">“{confirmDelete.title || "Untitled note"}” will be removed forever. This can’t be undone.</p>
+              <div className="mt-6 flex flex-wrap justify-end gap-3">
+                <Button type="button" variant="secondary" onClick={() => setConfirmDelete(null)}>Cancel</Button>
+                <Button type="button" variant="destructive" onClick={() => void confirmPermanentDelete()}>Delete forever</Button>
               </div>
             </motion.div>
           </div>
         ) : null}
       </AnimatePresence>
 
-      {/* Toast */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[80] flex justify-center px-4 lg:bottom-6">
+      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-[70] flex justify-center px-4">
         <AnimatePresence>
           {toast ? (
-            <motion.p
-              key={toast}
-              role="status"
-              aria-live="polite"
-              initial={{ y: 16, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 16, opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="glass-strong inline-flex max-w-full items-center gap-2 rounded-full px-5 py-3 text-sm font-semibold text-slate-800 dark:text-slate-100"
-            >
-              <CheckCircle2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-300" aria-hidden="true" />
-              <span className="truncate">{toast}</span>
-            </motion.p>
+            <motion.div initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 16, opacity: 0 }} className="glass-strong pointer-events-auto inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100">
+              <CheckCircle2 className="size-4 text-emerald-500" aria-hidden="true" />
+              {toast}
+            </motion.div>
           ) : null}
         </AnimatePresence>
       </div>

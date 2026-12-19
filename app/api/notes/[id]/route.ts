@@ -1,52 +1,53 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/lib/db";
-import { notes, type NoteRow } from "@/lib/db/schema";
-import { getSessionUser } from "@/lib/session";
+import { createClient } from "@/lib/supabase/server";
 
-function serialize(note: NoteRow) {
+function serialize(row: any) {
   return {
-    id: note.id,
-    userId: note.userId,
-    title: note.title,
-    content: note.content,
-    pinned: note.pinned,
-    archived: note.archived,
-    deletedAt: note.deletedAt?.toISOString() ?? null,
-    createdAt: note.createdAt.toISOString(),
-    updatedAt: note.updatedAt.toISOString(),
+    id: row.id,
+    userId: row.user_id,
+    folderId: row.folder_id ?? null,
+    title: row.title,
+    content: row.content ?? "",
+    pinned: Boolean(row.pinned),
+    archived: Boolean(row.archived),
+    deletedAt: row.deleted_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 
 const patchSchema = z.object({
   title: z.string().trim().max(200).optional(),
-  content: z.string().max(100_000).optional(),
+  content: z.string().max(200_000).optional(),
   pinned: z.boolean().optional(),
   archived: z.boolean().optional(),
   trashed: z.boolean().optional(),
+  folderId: z.string().uuid().nullable().optional(),
 });
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-// GET /api/notes/:id — scoped to the owner.
 export async function GET(_request: NextRequest, context: RouteContext) {
-  const user = await getSessionUser();
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
 
   const { id } = await context.params;
-  const [note] = await db
-    .select()
-    .from(notes)
-    .where(and(eq(notes.id, id), eq(notes.userId, user.id)))
-    .limit(1);
-  if (!note) return NextResponse.json({ error: "Note not found." }, { status: 404 });
-  return NextResponse.json({ note: serialize(note) });
+  const { data, error } = await supabase
+    .from("notes")
+    .select("*")
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (error || !data) return NextResponse.json({ error: "Note not found." }, { status: 404 });
+  return NextResponse.json({ note: serialize(data) });
 }
 
-// PATCH /api/notes/:id — every update is scoped to the owner.
 export async function PATCH(request: NextRequest, context: RouteContext) {
-  const user = await getSessionUser();
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
 
   const { id } = await context.params;
@@ -55,82 +56,70 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "Invalid note data." }, { status: 400 });
   }
 
-  const data: Partial<NoteRow> = {};
-  if (parsed.data.title !== undefined) {
-    data.title = parsed.data.title || "Untitled note";
-  }
-  if (parsed.data.content !== undefined) data.content = parsed.data.content;
-  if (parsed.data.pinned !== undefined) data.pinned = parsed.data.pinned;
-  if (parsed.data.archived !== undefined) data.archived = parsed.data.archived;
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (parsed.data.title !== undefined) patch.title = parsed.data.title || "Untitled note";
+  if (parsed.data.content !== undefined) patch.content = parsed.data.content;
+  if (parsed.data.pinned !== undefined) patch.pinned = parsed.data.pinned;
+  if (parsed.data.archived !== undefined) patch.archived = parsed.data.archived;
+  if (parsed.data.folderId !== undefined) patch.folder_id = parsed.data.folderId;
   if (parsed.data.trashed !== undefined) {
-    data.deletedAt = parsed.data.trashed ? new Date() : null;
-    if (parsed.data.trashed) data.archived = false;
+    patch.deleted_at = parsed.data.trashed ? new Date().toISOString() : null;
+    if (parsed.data.trashed) patch.archived = false;
   }
-  data.updatedAt = new Date();
 
-  try {
-    const [note] = await db
-      .update(notes)
-      .set(data)
-      .where(and(eq(notes.id, id), eq(notes.userId, user.id)))
-      .returning();
-    if (!note) {
-      return NextResponse.json({ error: "Note not found." }, { status: 404 });
-    }
-    return NextResponse.json({ note: serialize(note) });
-  } catch (error) {
+  const { data, error } = await supabase
+    .from("notes")
+    .update(patch)
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .select("*")
+    .maybeSingle();
+
+  if (error || !data) {
     console.error("[api/notes/:id] PATCH failed", error);
-    return NextResponse.json(
-      { error: "Could not save the note. Please try again." },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Could not save the note." }, { status: error ? 500 : 404 });
   }
+  return NextResponse.json({ note: serialize(data) });
 }
 
-// DELETE /api/notes/:id            -> move to Trash (soft delete)
-// DELETE /api/notes/:id?permanent=1 -> permanently delete a trashed note
 export async function DELETE(request: NextRequest, context: RouteContext) {
-  const user = await getSessionUser();
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
 
   const { id } = await context.params;
   const permanent = request.nextUrl.searchParams.get("permanent") === "1";
 
-  try {
-    if (permanent) {
-      const deleted = await db
-        .delete(notes)
-        .where(
-          and(
-            eq(notes.id, id),
-            eq(notes.userId, user.id),
-            isNotNull(notes.deletedAt),
-          ),
-        )
-        .returning({ id: notes.id });
-      if (deleted.length === 0) {
-        return NextResponse.json(
-          { error: "Note not found in Trash." },
-          { status: 404 },
-        );
-      }
-      return NextResponse.json({ ok: true, permanent: true });
+  if (permanent) {
+    const { data, error } = await supabase
+      .from("notes")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .not("deleted_at", "is", null)
+      .select("id");
+    if (error) {
+      console.error("[api/notes/:id] DELETE failed", error);
+      return NextResponse.json({ error: "Could not delete the note." }, { status: 500 });
     }
-
-    const updated = await db
-      .update(notes)
-      .set({ deletedAt: new Date(), archived: false, updatedAt: new Date() })
-      .where(and(eq(notes.id, id), eq(notes.userId, user.id)))
-      .returning({ id: notes.id });
-    if (updated.length === 0) {
-      return NextResponse.json({ error: "Note not found." }, { status: 404 });
+    if (!data || data.length === 0) {
+      return NextResponse.json({ error: "Note not found in Trash." }, { status: 404 });
     }
-    return NextResponse.json({ ok: true, permanent: false });
-  } catch (error) {
-    console.error("[api/notes/:id] DELETE failed", error);
-    return NextResponse.json(
-      { error: "Could not delete the note. Please try again." },
-      { status: 500 },
-    );
+    return NextResponse.json({ ok: true, permanent: true });
   }
+
+  const { data, error } = await supabase
+    .from("notes")
+    .update({ deleted_at: new Date().toISOString(), archived: false, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .select("id");
+  if (error) {
+    console.error("[api/notes/:id] DELETE failed", error);
+    return NextResponse.json({ error: "Could not delete the note." }, { status: 500 });
+  }
+  if (!data || data.length === 0) {
+    return NextResponse.json({ error: "Note not found." }, { status: 404 });
+  }
+  return NextResponse.json({ ok: true, permanent: false });
 }

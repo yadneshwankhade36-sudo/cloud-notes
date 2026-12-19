@@ -24,6 +24,7 @@ interface NoteCardProps {
   onTrash: (note: NoteItem) => void;
   onRestore: (note: NoteItem) => void;
   onDeletePermanently: (note: NoteItem) => void;
+  onCopy?: (note: NoteItem) => void;
 }
 
 export function NoteCard({
@@ -35,6 +36,7 @@ export function NoteCard({
   onTrash,
   onRestore,
   onDeletePermanently,
+  onCopy,
 }: NoteCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const inTrash = Boolean(note.deletedAt);
@@ -120,6 +122,13 @@ export function NoteCard({
                   label="Open"
                   onClick={() => run(() => onOpen(note))}
                 />
+                {onCopy ? (
+                  <MenuItem
+                    icon={<FilePen className="size-4" aria-hidden="true" />}
+                    label="Copy"
+                    onClick={() => run(() => onCopy(note))}
+                  />
+                ) : null}
                 <MenuItem
                   icon={<Pin className="size-4" aria-hidden="true" />}
                   label={note.pinned ? "Unpin" : "Pin"}

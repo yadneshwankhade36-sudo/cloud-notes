@@ -1,5 +1,9 @@
-import { createAuthClient } from "better-auth/react";
+/**
+ * Compatibility shim: the app now uses Supabase Auth.
+ * Prefer importing from "@/lib/supabase/client" in new code.
+ */
+import { createClient } from "@/lib/supabase/client";
 
-export const authClient = createAuthClient();
-
-export const { signIn, signUp, signOut, useSession } = authClient;
+export function getSupabaseBrowserClient() {
+  return createClient();
+}

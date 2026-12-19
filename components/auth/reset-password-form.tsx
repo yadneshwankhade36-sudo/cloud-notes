@@ -1,18 +1,15 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2 } from "lucide-react";
-import { authClient } from "@/lib/auth-client";
+import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "./password-input";
 
 export function ResetPasswordForm() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const token = searchParams.get("token");
-
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -20,10 +17,6 @@ export function ResetPasswordForm() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!token) {
-      setError("This reset link is missing its token. Please request a new link.");
-      return;
-    }
     if (password.length < 8) {
       setError("Password must be at least 8 characters.");
       return;
@@ -35,9 +28,9 @@ export function ResetPasswordForm() {
 
     setError(null);
     setSubmitting(true);
-    const { error: authError } = await authClient.resetPassword({
-      newPassword: password,
-      token,
+    const supabase = createClient();
+    const { error: authError } = await supabase.auth.updateUser({
+      password,
     });
     setSubmitting(false);
 
@@ -48,29 +41,9 @@ export function ResetPasswordForm() {
       );
       return;
     }
+    await supabase.auth.signOut();
     router.push("/login?reset=1");
     router.refresh();
-  }
-
-  if (!token && !error) {
-    return (
-      <div className="space-y-4">
-        <p
-          role="alert"
-          className="flex items-start gap-2 rounded-2xl border border-red-300/60 bg-red-500/10 px-4 py-3 text-sm text-red-800 dark:border-red-400/20 dark:text-red-200"
-        >
-          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          This page needs a reset link. Open the link from your email (or the server
-          console in local development).
-        </p>
-        <a
-          href="/forgot-password"
-          className="inline-flex min-h-11 w-full items-center justify-center rounded-2xl bg-gradient-to-r from-brand-600 to-violet2-600 px-5 text-sm font-semibold text-white shadow-glow"
-        >
-          Request a new reset link
-        </a>
-      </div>
-    );
   }
 
   return (
@@ -84,6 +57,10 @@ export function ResetPasswordForm() {
           {error}
         </p>
       ) : null}
+
+      <p className="text-sm text-slate-500 dark:text-slate-400">
+        Choose a new password for your account. After saving, you’ll sign in again.
+      </p>
 
       <div className="space-y-2">
         <Label htmlFor="password">New password</Label>
@@ -110,7 +87,7 @@ export function ResetPasswordForm() {
         />
       </div>
 
-      <Button type="submit" size="lg" className="w-full" disabled={submitting || !token}>
+      <Button type="submit" size="lg" className="w-full" disabled={submitting}>
         {submitting ? (
           <>
             <Loader2 className="animate-spin" aria-hidden="true" /> Resetting…

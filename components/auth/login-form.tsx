@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2, Lock, Mail } from "lucide-react";
-import { signIn } from "@/lib/auth-client";
+import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,10 +18,16 @@ export function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const justReset = searchParams.get("reset") === "1";
+  const confirmed = searchParams.get("confirmed") === "1";
+  const authError = searchParams.get("error");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    authError === "auth_callback_failed"
+      ? "The confirmation link is invalid or expired. Please try again."
+      : null,
+  );
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [submitting, setSubmitting] = useState(false);
 
@@ -35,19 +41,22 @@ export function LoginForm() {
 
     setError(null);
     setSubmitting(true);
-    const { error: authError } = await signIn.email({
+    const supabase = createClient();
+    const { error: signInError } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
-      callbackURL: safeNextPath(searchParams.get("next")),
     });
     setSubmitting(false);
 
-    if (authError) {
-      setError(
-        authError.status === 401 || authError.status === 403
-          ? "Incorrect email or password. Please try again."
-          : authError.message || "Could not sign in. Please try again.",
-      );
+    if (signInError) {
+      const msg = signInError.message?.toLowerCase() ?? "";
+      if (msg.includes("invalid login credentials")) {
+        setError("Incorrect email or password. Please try again.");
+      } else if (msg.includes("email not confirmed")) {
+        setError("Please confirm your email address before signing in.");
+      } else {
+        setError(signInError.message || "Could not sign in. Please try again.");
+      }
       return;
     }
     router.push(safeNextPath(searchParams.get("next")));
@@ -63,6 +72,15 @@ export function LoginForm() {
         >
           <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           Your password was reset. Sign in with your new password.
+        </p>
+      ) : null}
+      {confirmed ? (
+        <p
+          role="status"
+          className="flex items-start gap-2 rounded-2xl border border-emerald-300/60 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-400/20 dark:text-emerald-200"
+        >
+          <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          Email confirmed. You can sign in now.
         </p>
       ) : null}
 

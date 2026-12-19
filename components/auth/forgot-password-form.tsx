@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { AlertCircle, Loader2, Mail, MailCheck } from "lucide-react";
-import { authClient } from "@/lib/auth-client";
+import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,10 +21,12 @@ export function ForgotPasswordForm() {
     }
     setError(null);
     setSubmitting(true);
-    const { error: authError } = await authClient.requestPasswordReset({
-      email: email.trim(),
-      redirectTo: "/reset-password",
-    });
+    const supabase = createClient();
+    const origin = window.location.origin;
+    const { error: authError } = await supabase.auth.resetPasswordForEmail(
+      email.trim(),
+      { redirectTo: `${origin}/auth/callback?next=/reset-password` },
+    );
     setSubmitting(false);
 
     if (authError) {
@@ -42,18 +44,13 @@ export function ForgotPasswordForm() {
         </div>
         <div>
           <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
-            Reset link created
+            Check your email
           </h2>
           <p className="mt-1 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
             If an account exists for <span className="font-medium">{email.trim()}</span>,
-            a password reset link has been generated.
+            a password reset link has been sent. Open it to choose a new password.
           </p>
         </div>
-        <p className="rounded-2xl border border-amber-300/60 bg-amber-500/10 px-4 py-3 text-left text-sm leading-relaxed text-amber-800 dark:border-amber-400/20 dark:text-amber-200">
-          <strong>Local development:</strong> no email service is configured, so the reset
-          link is printed in the server console instead of being emailed. In production,
-          connect an SMTP provider (see README.md).
-        </p>
         <a
           href="/login"
           className="inline-flex min-h-11 items-center justify-center rounded-2xl px-4 text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300"
@@ -96,8 +93,7 @@ export function ForgotPasswordForm() {
           />
         </div>
         <p className="text-xs leading-relaxed text-slate-400 dark:text-slate-500">
-          We will generate a reset link for your account. In local development it appears
-          in the server console (see note on the next step).
+          We’ll send a secure reset link to this address.
         </p>
       </div>
 

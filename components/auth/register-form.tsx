@@ -1,9 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
-import { AlertCircle, Loader2, Lock, Mail, User } from "lucide-react";
-import { signUp } from "@/lib/auth-client";
+import { AlertCircle, CheckCircle2, Loader2, Lock, Mail, User } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,12 +13,12 @@ type FieldErrors = Partial<
 >;
 
 export function RegisterForm() {
-  const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
 
@@ -44,25 +43,35 @@ export function RegisterForm() {
     if (Object.keys(errors).length > 0) return;
 
     setError(null);
+    setSuccess(null);
     setSubmitting(true);
-    const { error: authError } = await signUp.email({
-      name: name.trim(),
+    const supabase = createClient();
+    const origin = window.location.origin;
+    const { data, error: authError } = await supabase.auth.signUp({
       email: email.trim(),
       password,
-      callbackURL: "/dashboard",
+      options: {
+        data: { full_name: name.trim() },
+        emailRedirectTo: `${origin}/auth/callback?next=/dashboard`,
+      },
     });
     setSubmitting(false);
 
     if (authError) {
-      setError(
-        authError.status === 422
-          ? authError.message || "This email may already be registered."
-          : authError.message || "Could not create your account. Please try again.",
+      setError(authError.message || "Could not create your account. Please try again.");
+      return;
+    }
+
+    // If email confirmation is enabled, session will be null until verified.
+    if (!data.session) {
+      setSuccess(
+        "Account created. Check your email to confirm your address, then sign in.",
       );
       return;
     }
-    router.push("/dashboard");
-    router.refresh();
+
+    // Email confirmation disabled: session is ready.
+    window.location.href = "/dashboard";
   }
 
   return (
@@ -74,6 +83,15 @@ export function RegisterForm() {
         >
           <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           {error}
+        </p>
+      ) : null}
+      {success ? (
+        <p
+          role="status"
+          className="flex items-start gap-2 rounded-2xl border border-emerald-300/60 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-400/20 dark:text-emerald-200"
+        >
+          <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          {success}
         </p>
       ) : null}
 
@@ -125,7 +143,7 @@ export function RegisterForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             aria-invalid={Boolean(fieldErrors.email)}
-            aria-describedby={fieldErrors.email ? "email-error" : "email-helper"}
+            aria-describedby={fieldErrors.email ? "email-error" : undefined}
             className="pl-11"
           />
         </div>
@@ -133,11 +151,7 @@ export function RegisterForm() {
           <p id="email-error" className="text-sm text-red-600 dark:text-red-300">
             {fieldErrors.email}
           </p>
-        ) : (
-          <p id="email-helper" className="text-xs text-slate-400 dark:text-slate-500">
-            Any email works — a Gmail address is fine. No verification mail is sent.
-          </p>
-        )}
+        ) : null}
       </div>
 
       <div className="space-y-2">
@@ -201,7 +215,7 @@ export function RegisterForm() {
       </Button>
 
       <p className="text-center text-xs leading-relaxed text-slate-400 dark:text-slate-500">
-        Your password is hashed securely on the server and never stored in plain text.
+        Your password is handled by Supabase Auth and never stored in plain text.
       </p>
     </form>
   );
