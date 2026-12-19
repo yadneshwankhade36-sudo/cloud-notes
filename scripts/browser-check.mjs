@@ -74,7 +74,8 @@ async function check(pathname) {
   );
 
   await page.setViewport({ width: 412, height: 915, deviceScaleFactor: 2 });
-  const target = new URL(pathname, url).toString();
+  const baseWithSlash = url.endsWith("/") ? url : `${url}/`;
+  const target = new URL(`.${pathname}`, baseWithSlash).toString();
   await page.goto(target, { waitUntil: "networkidle2", timeout: 90_000 });
 
   const info = await page.evaluate(async () => {
